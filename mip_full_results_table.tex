@@ -1,0 +1,36 @@
+\begin{table}[htbp]
+\centering
+\caption{Computational results for CPLEX stochastic whole model (MIP-full). Nodes are per 1,000.}
+\resizebox{0.75\textwidth}{!}{%
+\begin{tabular}{l l rrrrr}
+\toprule
+\textbf{$|C|$} & \textbf{$|S|$} & \textbf{Time} & \textbf{Gap} & \textbf{LB} & \textbf{UB} & \textbf{Nodes} \\
+\midrule
+\textbf{10} & \textbf{20} & 921.39 & 0.00\% & 368.04 & 368.04 & 1279.89 \\
+\textbf{10} & \textbf{40} & 1463.92 & 7.34\% & 349.56 & 376.35 & 719.53 \\
+\textbf{10} & \textbf{60} & 1469.92 & 31.63\% & 264.30 & 385.31 & 339.03 \\
+\textbf{10} & \textbf{80} & 3.39 & 66.32\% & 141.36 & 423.75 & 0.13 \\
+\textbf{10} & \textbf{100} & 3.07 & 67.67\% & 140.45 & 438.41 & 0.02 \\
+\midrule
+\textbf{20} & \textbf{20} & 3.56 & 71.95\% & 185.92 & 670.67 & 0.16 \\
+\textbf{20} & \textbf{40} & 2.10 & 75.25\% & 182.35 & 741.48 & 0.00 \\
+\textbf{20} & \textbf{60} & 5.26 & 77.71\% & 181.49 & 969.51 & 0.02 \\
+\textbf{20} & \textbf{80} & 4.08 & 78.41\% & 178.80 & 834.70 & 0.00 \\
+\textbf{20} & \textbf{100} & 9.72 & 79.61\% & 183.60 & 912.38 & 0.02 \\
+\midrule
+\textbf{30} & \textbf{20} & 2.21 & 78.21\% & 208.04 & 955.71 & 0.00 \\
+\textbf{30} & \textbf{40} & 3.93 & 79.97\% & 206.21 & 1038.15 & 0.00 \\
+\textbf{30} & \textbf{60} & 6.58 & 81.43\% & 203.55 & 1097.32 & 0.00 \\
+\textbf{30} & \textbf{80} & 20.60 & 84.56\% & 202.07 & 1178.66 & 0.03 \\
+\textbf{30} & \textbf{100} & 1.74 & 98.35\% & -inf & 1416.62 & 0.00 \\
+\midrule
+\textbf{40} & \textbf{20} & 2.41 & 96.17\% & 198.92 & 1265.77 & 0.00 \\
+\textbf{40} & \textbf{40} & 0.47 & 99.64\% & -inf & 5135.46 & 0.00 \\
+\textbf{40} & \textbf{60} & 0.40 & 100.00\% & -inf & 0.00 & 0.00 \\
+\textbf{40} & \textbf{80} & 0.39 & 100.00\% & -inf & 0.00 & 0.00 \\
+\textbf{40} & \textbf{100} & 0.58 & 100.00\% & -inf & 0.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+}
+\label{tab:mip_full_results}
+\end{table}

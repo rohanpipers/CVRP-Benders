@@ -1,0 +1,11 @@
+\begin{table}[htbp]
+\centering
+\begin{tabular}{cccccc}
+\hline
+\textbf{|C|} & \textbf{|S|} & \textbf{UB} & \textbf{LB} & \textbf{Gap (\%)} & \textbf{Time (s)} \\
+\hline
+\hline
+\end{tabular}
+\caption{Average computational results for Benders Decomposition over 10 instances per configuration.}
+\label{tab:benders_results}
+\end{table}
