@@ -4,11 +4,6 @@ from scipy.spatial import distance_matrix
 import numpy as np
 
 from src.data import Data
-from src.point_estimators import  (
-    calculate_expected_times,
-    calculate_best_case_times, 
-    calculate_worst_case_times, 
-    calculate_percentile_times )
 
 
 BASE_DIR = "data/input"

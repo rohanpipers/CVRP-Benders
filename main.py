@@ -1,391 +1,292 @@
 import os
+import json
+import pandas as pd
+import numpy as np
 from src.dataloader import Dataloader
+from src.point_estimators import calculate_expected_times
 
+# Import your solvers (adjust as needed)
+from gr.optimized_benders import OptimizedBenders
 from gr.extensive_form_solver import ExtensiveFormSolver
-from gr.gurobi_stochastic_benders_solver import BaseBenders
-from gr.automated_benders_solver import BendersLibSolver
-from gr.hybrid_benders_solver import HybridBendersSolver
-from gr.combinatorial_benders_solver import CombinatorialBendersSolver
-from gr.manual_benders import ManualBendersSolver
 from gr.analytical_benders_solver import AnalyticalBendersSolver
 
-from src.point_estimators import  (
-    calculate_expected_times,
-    calculate_best_case_times, 
-    calculate_worst_case_times, 
-    calculate_percentile_times )
+import matplotlib.pyplot as plt
 
-# def run_batch_experiments():
-#     customer_sizes = [10]
-#     # customer_sizes = [10, 20, 30, 40]
-#     sample_sizes = [40]
-#     # sample_sizes = [20, 40, 60, 80, 100]
-#     # num_instances = 10
-#     num_instances = 1
+# Configuration
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+RESULTS_DIR = os.path.join(BASE_DIR, "results")
+GUROBI_TIME_LIMIT = 1800  # 1800 seconds (30 minutes)
+
+def ensure_results_dir():
+    """Ensures the output results directory exists."""
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    os.makedirs(os.path.join(RESULTS_DIR, "convergence"), exist_ok=True)
+    os.makedirs(os.path.join(RESULTS_DIR, "plots"), exist_ok=True)
+
+def plot_bounds_movement(history, c, s, instance_id, final_lb, final_ub, final_time):
+    """Plots and saves the LB and UB movement over time."""
     
-#     # Store aggregated results
-#     results_log = []
+    # If BendersLib didn't return a history array, create a synthetic start-to-finish line
+    if not history:
+        print(f"\n  [!] Warning: No history found for C={c}, S={s}. Drawing fallback start-to-finish plot.")
+        history = [
+            {"time": 0.0, "lb": 0.0, "ub": final_ub * 1.5 if final_ub != float('inf') else 1000},
+            {"time": final_time, "lb": final_lb, "ub": final_ub}
+        ]
+
+    # Extract time and bounds
+    times = [entry.get("time", 0.0) for entry in history]
+    lbs = [entry.get("lb", 0.0) for entry in history]
+    ubs = [entry.get("ub", float('inf')) for entry in history]
+
+    plt.figure(figsize=(10, 6))
     
-#     for c in customer_sizes:
-#         for s in sample_sizes:
-#             print(f"\n--- Running Configuration: |C|={c}, |S|={s} ---")
-            
-#             metrics = {"ub": [], "lb": [], "gap": [], "time": []}
-            
-#             for i in range(num_instances):
-#                 print(f"  -> Solving Instance {i+1}/{num_instances}...")
-                
-#                 # Load data for this specific instance
-#                 # Ensure Dataloader uses 'i' to fetch the correct customer_id files
-#                 data_payload = Dataloader.load_data(num_customers=c, num_samples=s, customer_id=i, estimator_func=calculate_expected_times,)
-                
-#                 # benders = ExtensiveFormSolver()
-#                 # benders = BaseBenders()
-#                 # benders = BendersLibSolver()
-#                 # benders = HybridBendersSolver()
-#                 # benders = CombinatorialBendersSolver()
-#                 benders = ManualBendersSolver()
-                
-#                 # Tip: You may want to pass a flag like `plot=False` to solve() 
-#                 # so it doesn't open matplotlib windows during batch runs.
-#                 res = benders.solve(data_payload)
-                
-#                 if res:
-#                     metrics["ub"].append(res["upper_bound"])
-#                     metrics["lb"].append(res["lower_bound"])
-#                     metrics["gap"].append(res["gap"])
-#                     metrics["time"].append(res["runtime"])
-            
-#             # Aggregate metrics for the table (Mean values)
-#             if metrics["ub"]:
-#                 results_log.append({
-#                     "C": c,
-#                     "S": s,
-#                     "UB": sum(metrics["ub"]) / len(metrics["ub"]),
-#                     "LB": sum(metrics["lb"]) / len(metrics["lb"]),
-#                     "Gap": sum(metrics["gap"]) / len(metrics["gap"]),
-#                     "Time": sum(metrics["time"]) / len(metrics["time"])
-#                 })
-
-#     # Generate and print the LaTeX Table
-#     # print_latex_table(results_log, filename="benders_results.txt")
-
-# def print_latex_table(results, filename):
-#     """Generates a LaTeX tabular string from the results dictionary."""
-#     latex_str = [
-#         "\\begin{table}[htbp]",
-#         "\\centering",
-#         "\\begin{tabular}{cccccc}",
-#         "\\hline",
-#         "\\textbf{|C|} & \\textbf{|S|} & \\textbf{UB} & \\textbf{LB} & \\textbf{Gap (\\%)} & \\textbf{Time (s)} \\\\",
-#         "\\hline"
-#     ]
+    # Use markers if there's only 1 point, otherwise draw standard lines
+    plot_style = 'o-' if len(history) > 1 else 'o'
     
-#     for row in results:
-#         # Multiply gap by 100 for percentage formatting
-#         c, s = row['C'], row['S']
-#         ub, lb = row['UB'], row['LB']
-#         gap = row['Gap'] * 100
-#         time = row['Time']
-        
-#         row_str = f"{c} & {s} & {ub:.2f} & {lb:.2f} & {gap:.2f}\\% & {time:.2f} \\\\"
-#         latex_str.append(row_str)
-        
-#     latex_str.extend([
-#         "\\hline",
-#         "\\end{tabular}",
-#         "\\caption{Average computational results for Benders Decomposition over 10 instances per configuration.}",
-#         "\\label{tab:benders_results}",
-#         "\\end{table}"
-#     ])
+    plt.plot(times, lbs, label="Lower Bound (LB)", linestyle='-', marker='o', color='blue')
     
-#     # print("\n\n" + "="*50)
-#     # print(" LATEX TABLE OUTPUT ")
-#     # print("="*50 + "\n")
-#     # print("\n".join(latex_str))
-#     # print("\n" + "="*50)
+    if any(ub != float('inf') for ub in ubs):
+        plt.plot(times, ubs, label="Upper Bound (UB)", linestyle='--', marker='x', color='red')
 
-#     filepath = os.path.join(os.getcwd(), filename)
-#     with open(filepath, 'w') as file:
-#         file.write("\n".join(latex_str))
-        
-#     print(f"\n" + "="*50)
-#     print(f" SUCCESS: LaTeX table saved to {filepath}")
-#     print("="*50 + "\n")
+    plt.title(f"Bounds Movement vs Time (|C|={c}, |S|={s}, Instance {instance_id})")
+    plt.xlabel("Time (seconds)")
+    plt.ylabel("Objective Value")
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
 
-# if __name__ == "__main__":
-#     # Run the batch process instead of a single instance
-#     run_batch_experiments()
+    # Save the plot
+    plot_path = os.path.join(RESULTS_DIR, "plots", f"bounds_C{c}_S{s}_inst{instance_id}.png")
+    plt.savefig(plot_path)
+    plt.close()
 
 
-# def run_batch_experiments():
-#     # Full configuration space based on your image
-#     customer_sizes = [10, 20, 30, 40]
-#     sample_sizes = [20, 40, 60, 80, 100]
-#     num_instances = 10 
+def compute_convergence_rate(history):
+    """
+    Computes convergence metrics from solver iteration history.
+    - Rate per iteration: Average relative gap decrease per iteration.
+    - Rate per second: Average relative gap decrease per unit time.
+    """
+    if not history or len(history) < 2:
+        return {"rate_per_iter": 0.0, "rate_per_sec": 0.0, "total_iterations": len(history) if history else 0}
     
-#     # Store aggregated results
-#     results_log = []
-    
-#     print("="*60)
-#     print(" STARTING LARGE-SCALE BENCHMARKING BATCH")
-#     print("="*60)
-    
-#     for c in customer_sizes:
-#         for s in sample_sizes:
-#             print(f"\n--- Running Configuration: |C|={c}, |S|={s} ---")
-            
-#             benders_metrics = {"ub": [], "lb": [], "gap": [], "time": [], "nodes": []}
-#             mip_metrics = {"ub": [], "lb": [], "gap": [], "time": [], "nodes": []}
-            
-#             for i in range(num_instances):
-#                 print(f"  -> Solving Instance {i+1}/{num_instances}...", end="", flush=True)
-                
-#                 # Fetch Data
-#                 data_payload = Dataloader.load_data(
-#                     num_customers=c, 
-#                     num_samples=s, 
-#                     customer_id=i, 
-#                     estimator_func=calculate_expected_times
-#                 )
-                
-#                 # 1. Evaluate BendersLib
-#                 benders_solver = BendersLibSolver()
-#                 res_b = benders_solver.solve(data_payload)
-                
-#                 benders_metrics["ub"].append(res_b["upper_bound"])
-#                 benders_metrics["lb"].append(res_b["lower_bound"])
-#                 benders_metrics["gap"].append(res_b["gap"])
-#                 benders_metrics["time"].append(res_b["runtime"])
-#                 benders_metrics["nodes"].append(res_b["nodes"])
-                
-#                 # 2. Evaluate Extensive Form (MIP-Full)
-#                 mip_solver = ExtensiveFormSolver()
-#                 res_e = mip_solver.solve(data_payload)
-                
-#                 mip_metrics["ub"].append(res_e["upper_bound"])
-#                 mip_metrics["lb"].append(res_e["lower_bound"])
-#                 mip_metrics["gap"].append(res_e["gap"])
-#                 mip_metrics["time"].append(res_e["runtime"])
-#                 mip_metrics["nodes"].append(res_e["nodes"])
-                
-#                 print(" Done.")
-            
-#             # Aggregate metrics for the table (Mean values over the 10 instances)
-#             def safe_mean(lst):
-#                 valid_vals = [v for v in lst if v != float('inf')]
-#                 return sum(valid_vals) / len(valid_vals) if valid_vals else 0.0
-            
-#             results_log.append({
-#                 "C": c, "S": s,
-#                 "Benders": {
-#                     "Time": safe_mean(benders_metrics["time"]),
-#                     "Gap": safe_mean(benders_metrics["gap"]),
-#                     "LB": safe_mean(benders_metrics["lb"]),
-#                     "UB": safe_mean(benders_metrics["ub"]),
-#                     "Nodes": safe_mean(benders_metrics["nodes"])
-#                 },
-#                 "MIP": {
-#                     "Time": safe_mean(mip_metrics["time"]),
-#                     "Gap": safe_mean(mip_metrics["gap"]),
-#                     "LB": safe_mean(mip_metrics["lb"]),
-#                     "UB": safe_mean(mip_metrics["ub"]),
-#                     "Nodes": safe_mean(mip_metrics["nodes"])
-#                 }
-#             })
+    initial_gap = history[0].get("gap", 1.0)
+    final_gap = history[-1].get("gap", 0.0)
+    total_time = history[-1].get("time", 1.0) - history[0].get("time", 0.0)
+    num_iters = len(history) - 1
 
-#     # Generate and write LaTeX Table
-#     print_latex_table(results_log, filename="benders_results_table.tex")
+    # Avoid division by zero
+    delta_gap = max(0.0, initial_gap - final_gap)
+    rate_per_iter = delta_gap / num_iters if num_iters > 0 else 0.0
+    rate_per_sec = delta_gap / total_time if total_time > 0 else 0.0
 
-# def format_time(t):
-#     """Formats time. If it hit the 3600s limit, format as '3600+'."""
-#     if t >= 3590: # Provide a small buffer for solver teardown times
-#         return "3600+"
-#     return f"{t:.2f}"
-
-# def print_latex_table(results, filename):
-#     """Generates a LaTeX tabular string mirroring the provided image structure."""
-#     latex_str = [
-#         "\\begin{table}[htbp]",
-#         "\\centering",
-#         "\\caption{Comparison of CPLEX stochastic whole model (MIP-full) and our implemented Benders algorithm (Nodes are per 1,000)}",
-#         "\\resizebox{\\textwidth}{!}{%",
-#         "\\begin{tabular}{l l rrrrr rrrrr}",
-#         "\\toprule",
-#         " & & \\multicolumn{5}{c}{\\textbf{Benders}} & \\multicolumn{5}{c}{\\textbf{MIP-full}} \\\\",
-#         "\\cmidrule(lr){3-7} \\cmidrule(lr){8-12}",
-#         "\\textbf{$|C|$} & \\textbf{$|S|$} & \\textbf{Time} & \\textbf{Gap} & \\textbf{LB} & \\textbf{UB} & \\textbf{Nodes} & \\textbf{Time} & \\textbf{Gap} & \\textbf{LB} & \\textbf{UB} & \\textbf{Nodes} \\\\",
-#         "\\midrule"
-#     ]
-    
-#     current_c = None
-#     for row in results:
-#         c, s = row['C'], row['S']
-        
-#         # Add visual groupings per customer size just like the image
-#         if current_c is not None and current_c != c:
-#             latex_str.append("\\midrule")
-#         current_c = c
-        
-#         b = row['Benders']
-#         m = row['MIP']
-        
-#         row_str = (
-#             f"\\textbf{{{c}}} & \\textbf{{{s}}} & "
-#             f"{format_time(b['Time'])} & {b['Gap']*100:.2f}\\% & {b['LB']:.2f} & {b['UB']:.2f} & {b['Nodes']/1000.0:.2f} & "
-#             f"{format_time(m['Time'])} & {m['Gap']*100:.2f}\\% & {m['LB']:.2f} & {m['UB']:.2f} & {m['Nodes']/1000.0:.2f} \\\\"
-#         )
-#         latex_str.append(row_str)
-        
-#     latex_str.extend([
-#         "\\bottomrule",
-#         "\\end{tabular}",
-#         "}",
-#         "\\label{tab:benders_comparison}",
-#         "\\end{table}"
-#     ])
-    
-#     filepath = os.path.join(os.getcwd(), filename)
-#     with open(filepath, 'w') as file:
-#         file.write("\n".join(latex_str))
-        
-#     print(f"\n" + "="*60)
-#     print(f" SUCCESS: LaTeX table perfectly formatted and saved to:\n {filepath}")
-#     print("="*60 + "\n")
-
-# if __name__ == "__main__":
-#     run_batch_experiments()
-
-# import os
-# import numpy as np
-
-# from src.dataloader import Dataloader
-# from src.point_estimators import calculate_expected_times
-
-# # Import only the Extensive Form solver
-# from gr.extensive_form_solver import ExtensiveFormSolver
+    return {
+        "rate_per_iter": rate_per_iter,
+        "rate_per_sec": rate_per_sec,
+        "total_iterations": len(history)
+    }
 
 def run_batch_experiments():
-    # Toggle these for testing vs full runs
-    # customer_sizes = [10]
-    # sample_sizes = [20, 40]
-    # num_instances = 1
+    ensure_results_dir()
     
-    # Full configuration space
-    # customer_sizes = [10, 20, 30, 40]
-    customer_sizes = [10]
-    # sample_sizes = [20, 40, 60, 80, 100]
-    sample_sizes = [5, 10, 20]
-    num_instances = 10 
+    # Define experiment matrix
+    # customer_sizes = [5, 6, 7, 8, 10, 20, 30, 40]
+    customer_sizes = [5]
+    # customer_sizes = [10, 8]
+    # sample_sizes = [5, 10, 20, 40]
+    sample_sizes = [5]
+    num_instances = [i for i in range(10)]
+    # num_instances = [1,2]
     
-    results_log = []
-    
-    print("="*60)
-    # print(" STARTING COMBINATORIAL FORM BENCHMARKING BATCH")
-    print(" STARTING ANALYTICAL FORM BENCHMARKING BATCH")
-    print("="*60)
-    
+    summary_results = []
+    all_convergence_records = []
+
+    print("=" * 70)
+    print(f" STARTING BENCHMARKING BATCH (Time Limit: {GUROBI_TIME_LIMIT}s)")
+    print("=" * 70)
+
     for c in customer_sizes:
         for s in sample_sizes:
-            print(f"\n--- Running Configuration: |C|={c}, |S|={s} ---")
+            print(f"\n--- Running Scenario: |C|={c}, |S|={s} ---")
             
-            mip_metrics = {"ub": [], "lb": [], "gap": [], "time": [], "nodes": []}
-            
-            for i in range(num_instances):
-                print(f"  -> Solving Instance {i+1}/{num_instances}...", end="", flush=True)
-                
+            scenario_metrics = {
+                "ub": [], "lb": [], "gap": [], "time": [],
+                "nodes": [], "iterations": [], "conv_rate_iter": []
+            }
+
+            for i in num_instances:
+                print(f"  -> Instance {i+1}/10...", end="", flush=True)
+
                 # Fetch Data
                 data_payload = Dataloader.load_data(
-                    num_customers=c, 
-                    num_samples=s, 
-                    customer_id=i, 
+                    num_customers=c,
+                    num_samples=s,
+                    customer_id=i,
                     estimator_func=calculate_expected_times
                 )
+
+                # Initialize Solver with Time Limit (1800s)
+                # Note: Adjust solver initialization if your solver accepts time_limit differently
+                solver = OptimizedBenders()
                 
-                # Evaluate Extensive Form
-                # mip_solver = ExtensiveFormSolver()
-                # mip_solver = HybridBendersSolver()
-                mip_solver = AnalyticalBendersSolver()
-                res = mip_solver.solve(data_payload)
-                
-                mip_metrics["ub"].append(res["upper_bound"])
-                mip_metrics["lb"].append(res["lower_bound"])
-                mip_metrics["gap"].append(res["gap"])
-                mip_metrics["time"].append(res["runtime"])
-                mip_metrics["nodes"].append(res["nodes"])
-                
-                print(" Done.")
-            
-            # Aggregate metrics for the table (Mean values over the 10 instances)
+                # Pass time limit constraint into payload if solver expects it there
+                # data_payload["time_limit"] = GUROBI_TIME_LIMIT
+
+                # Solve
+                res = solver.solve(data_payload)
+
+                if res:
+                    ub = res.get("upper_bound", float("inf"))
+                    lb = res.get("lower_bound", 0.0)
+                    gap = res.get("gap", 0.0)
+                    runtime = min(res.get("runtime", GUROBI_TIME_LIMIT), GUROBI_TIME_LIMIT)
+                    nodes = res.get("nodes", 0)
+                    history = res.get("history", [])  # Iteration-by-iteration breakdown
+
+                    # Compute Convergence Metrics
+                    conv_stats = compute_convergence_rate(history)
+
+                    plot_bounds_movement(history, c, s, i, lb, ub, runtime)
+                    
+                    scenario_metrics["ub"].append(ub)
+                    scenario_metrics["lb"].append(lb)
+                    scenario_metrics["gap"].append(gap)
+                    scenario_metrics["time"].append(runtime)
+                    scenario_metrics["nodes"].append(nodes)
+                    scenario_metrics["iterations"].append(conv_stats["total_iterations"])
+                    scenario_metrics["conv_rate_iter"].append(conv_stats["rate_per_iter"])
+
+                    # Track Per-Instance Detailed History
+                    all_convergence_records.append({
+                        "C": c, "S": s, "Instance": i,
+                        "UB": ub, "LB": lb, "Gap": gap, "Runtime": runtime,
+                        "Iterations": conv_stats["total_iterations"],
+                        "ConvRate_PerIter": conv_stats["rate_per_iter"],
+                        "ConvRate_PerSec": conv_stats["rate_per_sec"]
+                    })
+                    print(f" Done ({runtime:.1f}s, Gap: {gap*100:.2f}%).")
+                else:
+                    print(" Failed.")
+
+            # Aggregate Scenario Means
             def safe_mean(lst):
-                valid_vals = [v for v in lst if v != float('inf')]
-                return sum(valid_vals) / len(valid_vals) if valid_vals else 0.0
-            
-            results_log.append({
-                "C": c, "S": s,
-                "MIP": {
-                    "Time": safe_mean(mip_metrics["time"]),
-                    "Gap": safe_mean(mip_metrics["gap"]),
-                    "LB": safe_mean(mip_metrics["lb"]),
-                    "UB": safe_mean(mip_metrics["ub"]),
-                    "Nodes": safe_mean(mip_metrics["nodes"])
-                }
+                valid = [v for v in lst if v != float("inf")]
+                return float(np.mean(valid)) if valid else 0.0
+
+            summary_results.append({
+                "C": c,
+                "S": s,
+                "Time": safe_mean(scenario_metrics["time"]),
+                "Gap": safe_mean(scenario_metrics["gap"]),
+                "LB": safe_mean(scenario_metrics["lb"]),
+                "UB": safe_mean(scenario_metrics["ub"]),
+                "Nodes": safe_mean(scenario_metrics["nodes"]),
+                "Iterations": safe_mean(scenario_metrics["iterations"]),
+                "ConvRate": safe_mean(scenario_metrics["conv_rate_iter"])
             })
 
-    # Generate and write LaTeX Table
-    print_latex_table(results_log, filename="analytical_small_results_table.tex")
+    # Save detailed CSV records
+    # Save detailed CSV records
+    df_convergence = pd.DataFrame(all_convergence_records)
+    
+    # Updated path to match the created directory
+    csv_path = os.path.join(RESULTS_DIR, "convergence", "detailed_convergence_results.csv") 
+    
+    df_convergence.to_csv(csv_path, index=False)
+    # print(f"\n[+] Detailed convergence data saved to: {csv_path}")
+    print(f"\n[+] Detailed convergence data saved to: {csv_path}")
 
-def format_time(t):
-    """Formats time. If it hit the 3600s limit, format as '3600+'."""
-    if t >= 3590: # Provide a small buffer for solver teardown times
-        return "3600+"
+    # Generate and export LaTeX tables
+    export_latex_summary_table(summary_results, os.path.join(RESULTS_DIR, "summary_results_table.tex"))
+    export_latex_convergence_table(summary_results, os.path.join(RESULTS_DIR, "convergence_rate_table.tex"))
+
+
+def format_time(t, limit=1800):
+    """Formats runtime string; flags runs hitting time limit."""
+    if t >= (limit - 5):
+        return f"{limit}+"
     return f"{t:.2f}"
 
-def print_latex_table(results, filename):
-    """Generates a LaTeX tabular string for the Analytical Form results."""
+
+def export_latex_summary_table(results, filepath):
+    """Generates primary optimization performance LaTeX Table."""
     latex_str = [
         "\\begin{table}[htbp]",
         "\\centering",
-        "\\caption{Computational results for CPLEX stochastic whole model (MIP-full). Nodes are per 1,000.}",
-        "\\resizebox{0.75\\textwidth}{!}{%",
-        "\\begin{tabular}{l l rrrrr}",
+        "\\caption{Performance comparison across customer scenarios and sample sizes (1800s Time Limit).}",
+        "\\resizebox{\\textwidth}{!}{%",
+        "\\begin{tabular}{cc rrrrr r}",
         "\\toprule",
-        "\\textbf{$|C|$} & \\textbf{$|S|$} & \\textbf{Time} & \\textbf{Gap} & \\textbf{LB} & \\textbf{UB} & \\textbf{Nodes} \\\\",
+        "\\textbf{$|C|$} & \\textbf{$|S|$} & \\textbf{Time (s)} & \\textbf{Gap (\\%)} & \\textbf{LB} & \\textbf{UB} & \\textbf{Nodes (k)} & \\textbf{Iters} \\\\",
         "\\midrule"
     ]
-    
+
     current_c = None
     for row in results:
-        c, s = row['C'], row['S']
-        
-        # Add visual groupings per customer size just like the image
+        c, s = row["C"], row["S"]
         if current_c is not None and current_c != c:
             latex_str.append("\\midrule")
         current_c = c
-        
-        m = row['MIP']
-        
+
         row_str = (
             f"\\textbf{{{c}}} & \\textbf{{{s}}} & "
-            f"{format_time(m['Time'])} & {m['Gap']*100:.2f}\\% & {m['LB']:.2f} & {m['UB']:.2f} & {m['Nodes']/1000.0:.2f} \\\\"
+            f"{format_time(row['Time'])} & {row['Gap']*100:.2f}\\% & "
+            f"{row['LB']:.2f} & {row['UB']:.2f} & {row['Nodes']/1000.0:.2f} & "
+            f"{row['Iterations']:.1f} \\\\"
         )
         latex_str.append(row_str)
-        
+
     latex_str.extend([
         "\\bottomrule",
         "\\end{tabular}",
         "}",
-        "\\label{tab:mip_full_results}",
+        "\\label{tab:benders_summary}",
         "\\end{table}"
     ])
-    
-    filepath = os.path.join(os.getcwd(), filename)
-    with open(filepath, 'w') as file:
-        file.write("\n".join(latex_str))
-        
-    print(f"\n" + "="*60)
-    print(f" SUCCESS: LaTeX table perfectly formatted and saved to:\n {filepath}")
-    print("="*60 + "\n")
+
+    with open(filepath, "w") as f:
+        f.write("\n".join(latex_str))
+    print(f"[+] LaTeX Summary Table saved to: {filepath}")
+
+
+def export_latex_convergence_table(results, filepath):
+    """Generates LaTeX Table dedicated to Benders Decomposition Convergence Rates."""
+    latex_str = [
+        "\\begin{table}[htbp]",
+        "\\centering",
+        "\\caption{Benders Decomposition Convergence Rate Metrics across Scenarios.}",
+        "\\begin{tabular}{cc rrr}",
+        "\\toprule",
+        "\\textbf{$|C|$} & \\textbf{$|S|$} & \\textbf{Avg Iterations} & \\textbf{Avg Gap (\\%)} & \\textbf{Convergence Rate (Gap Dec/Iter)} \\\\",
+        "\\midrule"
+    ]
+
+    current_c = None
+    for row in results:
+        c, s = row["C"], row["S"]
+        if current_c is not None and current_c != c:
+            latex_str.append("\\midrule")
+        current_c = c
+
+        row_str = (
+            f"\\textbf{{{c}}} & \\textbf{{{s}}} & "
+            f"{row['Iterations']:.1f} & {row['Gap']*100:.2f}\\% & "
+            f"{row['ConvRate']*100:.4f}\\% \\\\"
+        )
+        latex_str.append(row_str)
+
+    latex_str.extend([
+        "\\bottomrule",
+        "\\end{tabular}",
+        "\\label{tab:benders_convergence}",
+        "\\end{table}"
+    ])
+
+    with open(filepath, "w") as f:
+        f.write("\n".join(latex_str))
+    print(f"[+] LaTeX Convergence Table saved to: {filepath}")
+
 
 if __name__ == "__main__":
     run_batch_experiments()

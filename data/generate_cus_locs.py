@@ -40,6 +40,6 @@ def generate_customer_locations(num_customers, num_samples):
 
 if __name__ == "__main__":
     # Example usage
-    num_customers = 8   # Number of customers
+    num_customers = 40   # Number of customers
     num_samples = 10     # Number of samples to generate
     generate_customer_locations(num_customers, num_samples)

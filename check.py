@@ -5,6 +5,8 @@ from typing import List, Dict, Any
 # Import your orchestrator from your existing file
 from gr.extensive_form_solver import ExtensiveFormSolver
 from gr.combinatorial_benders_solver import CombinatorialBendersSolver
+from gr.optimized_benders import OptimizedBenders
+from gr.exact_benders import ExactBenders
 
 # ==============================================================================
 # 1. Mock Data Class 
@@ -107,7 +109,8 @@ if __name__ == "__main__":
     # 2. Instantiate the BaseBenders class from your complete_2.py file
     # benders = BaseBenders()
     # benders = ExtensiveFormSolver()
-    benders = CombinatorialBendersSolver()
+    benders = OptimizedBenders()
+    # benders = ExactBenders()  # Use the exact Benders implementation
 
     
     # 3. Run the solver
