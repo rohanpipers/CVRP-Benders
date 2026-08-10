@@ -1,5 +1,6 @@
 import os
 import json
+from collections import defaultdict
 import pandas as pd
 import numpy as np
 from src.dataloader import Dataloader
@@ -62,6 +63,80 @@ def plot_bounds_movement(history, c, s, instance_id, final_lb, final_ub, final_t
     plt.close()
 
 
+def plot_gap_convergence(history, c, s, instance_id):
+    """Plots MIP gap (%) vs time on a log scale for a single instance."""
+    if not history or len(history) < 2:
+        return
+
+    times = [entry.get("time", 0.0) for entry in history]
+    gaps = [max(entry.get("gap", 0.0), 1e-6) * 100 for entry in history]  # floor to keep log-scale happy
+
+    plt.figure(figsize=(10, 6))
+    plt.plot(times, gaps, marker='o', linewidth=1.5, color='darkorange')
+    plt.yscale('log')
+    plt.title(f"MIP Gap Convergence vs Time (|C|={c}, |S|={s}, Instance {instance_id})")
+    plt.xlabel("Time (seconds)")
+    plt.ylabel("Gap (%, log scale)")
+    plt.grid(True, which="both", linestyle=":", alpha=0.6)
+    plt.tight_layout()
+
+    plot_path = os.path.join(RESULTS_DIR, "plots", f"gap_C{c}_S{s}_inst{instance_id}.png")
+    plt.savefig(plot_path)
+    plt.close()
+
+
+def plot_aggregate_convergence(histories, c, s, num_grid_points=200):
+    """
+    Overlays the gap trajectory of every instance for a scenario (|C|=c, |S|=s)
+    on a common time grid, plus the mean trajectory with a min/max band.
+    `histories` is a list of per-instance history lists (each a list of
+    {"time", "gap", ...} dicts).
+    """
+    usable = [h for h in histories if h and len(h) >= 2]
+    if not usable:
+        return
+
+    # Common time grid spans from 0 to the shortest instance's final time,
+    # so every instance has real data to interpolate across the whole grid.
+    max_common_time = min(h[-1].get("time", 0.0) for h in usable)
+    if max_common_time <= 0:
+        return
+    grid = np.linspace(0.0, max_common_time, num_grid_points)
+
+    interpolated = []
+    plt.figure(figsize=(10, 6))
+    for idx, h in enumerate(usable):
+        t = np.array([entry.get("time", 0.0) for entry in h])
+        g = np.array([max(entry.get("gap", 0.0), 1e-6) * 100 for entry in h])
+        # step-interpolation: gap only improves at solver iterations, so hold
+        # the last known value between points rather than linearly blending
+        order = np.argsort(t)
+        t, g = t[order], g[order]
+        interp_g = np.interp(grid, t, g)
+        interpolated.append(interp_g)
+        plt.plot(grid, interp_g, color='steelblue', alpha=0.25, linewidth=1)
+
+    interpolated = np.array(interpolated)
+    mean_traj = interpolated.mean(axis=0)
+    min_traj = interpolated.min(axis=0)
+    max_traj = interpolated.max(axis=0)
+
+    plt.plot(grid, mean_traj, color='navy', linewidth=2.5, label="Mean gap")
+    plt.fill_between(grid, min_traj, max_traj, color='steelblue', alpha=0.15, label="Min-max range")
+
+    plt.yscale('log')
+    plt.title(f"Aggregate Gap Convergence (|C|={c}, |S|={s}, n={len(usable)} instances)")
+    plt.xlabel("Time (seconds)")
+    plt.ylabel("Gap (%, log scale)")
+    plt.legend()
+    plt.grid(True, which="both", linestyle=":", alpha=0.6)
+    plt.tight_layout()
+
+    plot_path = os.path.join(RESULTS_DIR, "plots", f"convergence_aggregate_C{c}_S{s}.png")
+    plt.savefig(plot_path)
+    plt.close()
+
+
 def compute_convergence_rate(history):
     """
     Computes convergence metrics from solver iteration history.
@@ -92,10 +167,10 @@ def run_batch_experiments():
     
     # Define experiment matrix
     # customer_sizes = [5, 6, 7, 8, 10, 20, 30, 40]
-    customer_sizes = [5]
+    customer_sizes = [40]
     # customer_sizes = [10, 8]
-    # sample_sizes = [5, 10, 20, 40]
-    sample_sizes = [5]
+    sample_sizes = [5, 10, 20]
+    # sample_sizes = [20]
     num_instances = [i for i in range(10)]
     # num_instances = [1,2]
     
@@ -114,8 +189,10 @@ def run_batch_experiments():
                 "ub": [], "lb": [], "gap": [], "time": [],
                 "nodes": [], "iterations": [], "conv_rate_iter": []
             }
-
-            for i in num_instances:
+            scenario_histories = []  # one history list per instance, for aggregate convergence chart
+            import random
+            random_inst = random.sample(num_instances, 5)
+            for i in random_inst:
                 print(f"  -> Instance {i+1}/10...", end="", flush=True)
 
                 # Fetch Data
@@ -148,7 +225,9 @@ def run_batch_experiments():
                     conv_stats = compute_convergence_rate(history)
 
                     plot_bounds_movement(history, c, s, i, lb, ub, runtime)
-                    
+                    plot_gap_convergence(history, c, s, i)
+                    scenario_histories.append(history)
+
                     scenario_metrics["ub"].append(ub)
                     scenario_metrics["lb"].append(lb)
                     scenario_metrics["gap"].append(gap)
@@ -169,16 +248,25 @@ def run_batch_experiments():
                 else:
                     print(" Failed.")
 
-            # Aggregate Scenario Means
+            # Chart showing every instance's convergence plus the mean/min-max band
+            plot_aggregate_convergence(scenario_histories, c, s)
+
+            # Aggregate Scenario Means (+ Std Dev, useful for the LaTeX table)
             def safe_mean(lst):
                 valid = [v for v in lst if v != float("inf")]
                 return float(np.mean(valid)) if valid else 0.0
+
+            def safe_std(lst):
+                valid = [v for v in lst if v != float("inf")]
+                return float(np.std(valid)) if valid else 0.0
 
             summary_results.append({
                 "C": c,
                 "S": s,
                 "Time": safe_mean(scenario_metrics["time"]),
+                "TimeStd": safe_std(scenario_metrics["time"]),
                 "Gap": safe_mean(scenario_metrics["gap"]),
+                "GapStd": safe_std(scenario_metrics["gap"]),
                 "LB": safe_mean(scenario_metrics["lb"]),
                 "UB": safe_mean(scenario_metrics["ub"]),
                 "Nodes": safe_mean(scenario_metrics["nodes"]),
@@ -191,15 +279,15 @@ def run_batch_experiments():
     df_convergence = pd.DataFrame(all_convergence_records)
     
     # Updated path to match the created directory
-    csv_path = os.path.join(RESULTS_DIR, "convergence", "detailed_convergence_results.csv") 
+    csv_path = os.path.join(RESULTS_DIR, "convergence", f"detailed_convergence_results_{customer_sizes[0]}.csv") 
     
     df_convergence.to_csv(csv_path, index=False)
     # print(f"\n[+] Detailed convergence data saved to: {csv_path}")
     print(f"\n[+] Detailed convergence data saved to: {csv_path}")
 
     # Generate and export LaTeX tables
-    export_latex_summary_table(summary_results, os.path.join(RESULTS_DIR, "summary_results_table.tex"))
-    export_latex_convergence_table(summary_results, os.path.join(RESULTS_DIR, "convergence_rate_table.tex"))
+    export_latex_summary_table(summary_results, os.path.join(RESULTS_DIR, f"summary_results_table_{customer_sizes[0]}.tex"))
+    export_latex_convergence_table(summary_results, os.path.join(RESULTS_DIR, f"convergence_rate_table_{customer_sizes[0]}.tex"))
 
 
 def format_time(t, limit=1800):
@@ -210,15 +298,19 @@ def format_time(t, limit=1800):
 
 
 def export_latex_summary_table(results, filepath):
-    """Generates primary optimization performance LaTeX Table."""
+    """Generates primary optimization performance LaTeX Table (booktabs style,
+    with +/- std. dev. on Time and Gap so the variability across instances is visible)."""
     latex_str = [
+        "% Requires: \\usepackage{booktabs}",
         "\\begin{table}[htbp]",
         "\\centering",
-        "\\caption{Performance comparison across customer scenarios and sample sizes (1800s Time Limit).}",
+        "\\caption{Performance comparison across customer scenarios and sample sizes "
+        "(1800s time limit; $\\pm$ values are std. dev. across the 10 instances per scenario).}",
         "\\resizebox{\\textwidth}{!}{%",
-        "\\begin{tabular}{cc rrrrr r}",
+        "\\begin{tabular}{cc r r r r r r}",
         "\\toprule",
-        "\\textbf{$|C|$} & \\textbf{$|S|$} & \\textbf{Time (s)} & \\textbf{Gap (\\%)} & \\textbf{LB} & \\textbf{UB} & \\textbf{Nodes (k)} & \\textbf{Iters} \\\\",
+        "\\textbf{$|C|$} & \\textbf{$|S|$} & \\textbf{Time (s)} & \\textbf{Gap (\\%)} & "
+        "\\textbf{LB} & \\textbf{UB} & \\textbf{Nodes (k)} & \\textbf{Iters} \\\\",
         "\\midrule"
     ]
 
@@ -226,12 +318,16 @@ def export_latex_summary_table(results, filepath):
     for row in results:
         c, s = row["C"], row["S"]
         if current_c is not None and current_c != c:
-            latex_str.append("\\midrule")
+            latex_str.append("\\addlinespace")
         current_c = c
+
+        time_str = format_time(row["Time"])
+        time_cell = f"{time_str} $\\pm$ {row.get('TimeStd', 0.0):.1f}"
+        gap_cell = f"{row['Gap']*100:.2f} $\\pm$ {row.get('GapStd', 0.0)*100:.2f}"
 
         row_str = (
             f"\\textbf{{{c}}} & \\textbf{{{s}}} & "
-            f"{format_time(row['Time'])} & {row['Gap']*100:.2f}\\% & "
+            f"{time_cell} & {gap_cell} & "
             f"{row['LB']:.2f} & {row['UB']:.2f} & {row['Nodes']/1000.0:.2f} & "
             f"{row['Iterations']:.1f} \\\\"
         )
