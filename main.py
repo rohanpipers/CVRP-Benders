@@ -4,18 +4,23 @@ from collections import defaultdict
 import pandas as pd
 import numpy as np
 from src.dataloader import Dataloader
-from src.point_estimators import calculate_expected_times
+from src.point_estimators import ( calculate_expected_times, 
+                                   calculate_best_case_times,
+                                   calculate_worst_case_times,
+                                   calculate_percentile_times    )
 
 # Import your solvers (adjust as needed)
 from gr.optimized_benders import OptimizedBenders
+from gr.og_benders import OGBenders
 from gr.extensive_form_solver import ExtensiveFormSolver
-from gr.analytical_benders_solver import AnalyticalBendersSolver
+from gr.annotated_benders import BendersDecompositionSolver
+# from gr.analytical_benders_solver import AnalyticalBendersSolver
 
 import matplotlib.pyplot as plt
 
 # Configuration
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-RESULTS_DIR = os.path.join(BASE_DIR, "results")
+RESULTS_DIR = os.path.join(BASE_DIR, "results_OPT")
 GUROBI_TIME_LIMIT = 1800  # 1800 seconds (30 minutes)
 
 def ensure_results_dir():
@@ -167,11 +172,14 @@ def run_batch_experiments():
     
     # Define experiment matrix
     # customer_sizes = [5, 6, 7, 8, 10, 20, 30, 40]
-    customer_sizes = [40]
-    # customer_sizes = [10, 8]
-    sample_sizes = [5, 10, 20]
+    # customer_sizes = [5,6,7,8,10]
+    # customer_sizes = [7, 8, 10]
+    customer_sizes = [8]
+    # customer_sizes = [8,10]
+    sample_sizes = [5, 10,20,40]
     # sample_sizes = [20]
-    num_instances = [i for i in range(10)]
+    # num_instances = [i for i in range(10)]
+    num_instances = [9]
     # num_instances = [1,2]
     
     summary_results = []
@@ -191,8 +199,9 @@ def run_batch_experiments():
             }
             scenario_histories = []  # one history list per instance, for aggregate convergence chart
             import random
-            random_inst = random.sample(num_instances, 5)
-            for i in random_inst:
+            # random_inst = random.sample(num_instances, 1)
+            # for i in random_inst:
+            for i in num_instances:
                 print(f"  -> Instance {i+1}/10...", end="", flush=True)
 
                 # Fetch Data
@@ -201,11 +210,16 @@ def run_batch_experiments():
                     num_samples=s,
                     customer_id=i,
                     estimator_func=calculate_expected_times
+                    # estimator_func=calculate_percentile_times,
+                    # target_quantile=0.5
                 )
 
                 # Initialize Solver with Time Limit (1800s)
                 # Note: Adjust solver initialization if your solver accepts time_limit differently
                 solver = OptimizedBenders()
+                # solver = ExtensiveFormSolver()
+                # solver = BendersDecompositionSolver()
+                # solver = OGBenders()
                 
                 # Pass time limit constraint into payload if solver expects it there
                 # data_payload["time_limit"] = GUROBI_TIME_LIMIT

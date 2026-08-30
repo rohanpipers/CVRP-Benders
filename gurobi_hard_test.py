@@ -272,8 +272,11 @@ import numpy as np
 from dataclasses import dataclass
 from typing import List, Dict, Any
 
-from gr.exact_benders import ExactBenders
+# from gr.exact_benders import ExactBenders
 from gr.optimized_benders import OptimizedBenders
+from gr.og_benders import OGBenders
+from gr.annotated_benders import BendersDecompositionSolver
+from gr.extensive_form_solver import ExtensiveFormSolver
 
 # ==============================================================================
 # 1. Mock Data Class 
@@ -353,8 +356,8 @@ def create_stochastic_instance() -> Data:
         hiring_cost=100.0,      
         shift_time=200.0,       # Extremely generous, no overtime interference
         max_overtime=50.0,      
-        c_wait=10.0,            # Symmetrical penalties for easy math
-        c_idle=10.0,            
+        c_wait=0,            # Symmetrical penalties for easy math
+        c_idle=0,            
         c_over=10.0,          
         time_windows=0.0,       
         scenarios=scenarios,
@@ -373,7 +376,10 @@ if __name__ == "__main__":
     data = create_stochastic_instance()
     
     # Use your optimized solver
-    solver = OptimizedBenders()
+    # solver = OptimizedBenders()
+    # solver = BendersDecompositionSolver()
+    solver = OGBenders()
+    # solver = ExtensiveFormSolver()
     # solver = ExactBenders()
     
     solver.solve(data)
